@@ -1,37 +1,48 @@
 //+------------------------------------------------------------------+
-//|                                     Stealth_Triple_RSI_V6.mq5    |
+//|                                     Stealth_Triple_RSI_V9.mq5    |
 //|                                      Analista Quant & Algorítmico|
 //+------------------------------------------------------------------+
 #property copyright "Privado - Algorithmic Trading"
 #property link      ""
-#property version   "6.10"
+#property version   "9.00"
 
 #property indicator_separate_window
-#property indicator_buffers 19
-#property indicator_plots   11
+#property indicator_buffers 28
+#property indicator_plots   20
 
-//--- RSI 1 (Rápido)
-#property indicator_type1   DRAW_LINE
-#property indicator_style1  STYLE_SOLID
-#property indicator_width1  2
-//--- RSI 2 (Medio)
-#property indicator_type2   DRAW_LINE
-#property indicator_style2  STYLE_SOLID
-#property indicator_width2  2
-//--- RSI 3 (Lento)
-#property indicator_type3   DRAW_LINE
-#property indicator_style3  STYLE_SOLID
-#property indicator_width3  2
-
-//--- Zonas de Fondo (Máximo 8 zonas posibles entre 9 niveles)
+//--- 1. ZONAS (Plots 0 a 7, se dibujan al fondo)
+#property indicator_type1   DRAW_FILLING
+#property indicator_type2   DRAW_FILLING
+#property indicator_type3   DRAW_FILLING
 #property indicator_type4   DRAW_FILLING
 #property indicator_type5   DRAW_FILLING
 #property indicator_type6   DRAW_FILLING
 #property indicator_type7   DRAW_FILLING
 #property indicator_type8   DRAW_FILLING
-#property indicator_type9   DRAW_FILLING
-#property indicator_type10  DRAW_FILLING
-#property indicator_type11  DRAW_FILLING
+
+//--- 2. ANCLAS DE ESCALA (Plots 8 a 16, invisibles, evitan que el gráfico se encoja)
+#property indicator_type9   DRAW_LINE
+#property indicator_type10  DRAW_LINE
+#property indicator_type11  DRAW_LINE
+#property indicator_type12  DRAW_LINE
+#property indicator_type13  DRAW_LINE
+#property indicator_type14  DRAW_LINE
+#property indicator_type15  DRAW_LINE
+#property indicator_type16  DRAW_LINE
+#property indicator_type17  DRAW_LINE
+
+//--- 3. LÍNEAS DEL RSI (Plots 17 a 19, al frente)
+#property indicator_type18  DRAW_LINE
+#property indicator_style18 STYLE_SOLID
+#property indicator_width18 2
+
+#property indicator_type19  DRAW_LINE
+#property indicator_style19 STYLE_SOLID
+#property indicator_width19 2
+
+#property indicator_type20  DRAW_LINE
+#property indicator_style20 STYLE_SOLID
+#property indicator_width20 2
 
 //+------------------------------------------------------------------+
 //| ESTRUCTURAS DE DATOS                                             |
@@ -163,7 +174,9 @@ double         BufferRSI1[];
 double         BufferRSI2[];
 double         BufferRSI3[];
 
-SBuffer        ZoneBuf[16]; 
+SBuffer        ZoneBuf[16];  // 16 buffers para las 8 zonas (DRAW_FILLING)
+SBuffer        AnchorBuf[9]; // 9 buffers fantasmas para anclar la escala
+
 SLevelInput    Activos[];   
 int            TotalActivos = 0;
 
@@ -172,66 +185,27 @@ int            handleRSI2;
 int            handleRSI3;
 
 double         Divisor;
+string         ObjPrefix; // Prefijo único para borrar objetos
 
 //+------------------------------------------------------------------+
 //| INICIALIZACIÓN                                                   |
 //+------------------------------------------------------------------+
 int OnInit()
   {
-   //--- Mapeo de Buffers Principales
-   SetIndexBuffer(0, BufferRSI1, INDICATOR_DATA);
-   SetIndexBuffer(1, BufferRSI2, INDICATOR_DATA);
-   SetIndexBuffer(2, BufferRSI3, INDICATOR_DATA);
+   //--- 1. DESTRUCCIÓN DEL SISTEMA NATIVO (Elimina el estorbo punteado)
+   IndicatorSetInteger(INDICATOR_LEVELS, 0);
 
-   //--- Mapeo Dinámico de Buffers de Zonas (DRAW_FILLING requiere 2 buffers por zona)
-   for(int i = 0; i < 16; i++)
-     {
-      SetIndexBuffer(3 + i, ZoneBuf[i].data, INDICATOR_DATA);
-     }
+   //--- Mapeo Dinámico de Buffers
+   for(int i = 0; i < 16; i++) SetIndexBuffer(i, ZoneBuf[i].data, INDICATOR_DATA);
+   for(int i = 0; i < 9; i++)  SetIndexBuffer(16 + i, AnchorBuf[i].data, INDICATOR_DATA);
+   
+   SetIndexBuffer(25, BufferRSI1, INDICATOR_DATA);
+   SetIndexBuffer(26, BufferRSI2, INDICATOR_DATA);
+   SetIndexBuffer(27, BufferRSI3, INDICATOR_DATA);
 
-   //--- Factor de escala camuflada (0-8 en vez de 0-100)
    Divisor = InpEscalaCamuflada ? 12.5 : 1.0;
 
-   //--- GESTIÓN DE VISIBILIDAD DE RSI
-   if(InpRSI1_Visible)
-     {
-      PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_LINE);
-      PlotIndexSetInteger(0, PLOT_LINE_COLOR, InpRSI1_Color);
-      PlotIndexSetInteger(0, PLOT_LINE_STYLE, InpRSI1_Style);
-      PlotIndexSetInteger(0, PLOT_LINE_WIDTH, InpRSI1_Width);
-     }
-   else PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE);
-   
-   if(InpRSI2_Visible)
-     {
-      PlotIndexSetInteger(1, PLOT_DRAW_TYPE, DRAW_LINE);
-      PlotIndexSetInteger(1, PLOT_LINE_COLOR, InpRSI2_Color);
-      PlotIndexSetInteger(1, PLOT_LINE_STYLE, InpRSI2_Style);
-      PlotIndexSetInteger(1, PLOT_LINE_WIDTH, InpRSI2_Width);
-     }
-   else PlotIndexSetInteger(1, PLOT_DRAW_TYPE, DRAW_NONE);
-   
-   if(InpRSI3_Visible)
-     {
-      PlotIndexSetInteger(2, PLOT_DRAW_TYPE, DRAW_LINE);
-      PlotIndexSetInteger(2, PLOT_LINE_COLOR, InpRSI3_Color); 
-      PlotIndexSetInteger(2, PLOT_LINE_STYLE, InpRSI3_Style);
-      PlotIndexSetInteger(2, PLOT_LINE_WIDTH, InpRSI3_Width);
-     }
-   else PlotIndexSetInteger(2, PLOT_DRAW_TYPE, DRAW_NONE);
-
-   //--- Ocultamiento de Tickers
-   PlotIndexSetString(0, PLOT_LABEL, "");
-   PlotIndexSetString(1, PLOT_LABEL, "");
-   PlotIndexSetString(2, PLOT_LABEL, "");
-   PlotIndexSetInteger(0, PLOT_SHOW_DATA, InpMostrarCoordenadas);
-   PlotIndexSetInteger(1, PLOT_SHOW_DATA, InpMostrarCoordenadas);
-   PlotIndexSetInteger(2, PLOT_SHOW_DATA, InpMostrarCoordenadas);
-
-   //--- El control de escala Y (mínimo/máximo) se deja 100% libre para que el usuario
-   //--- lo configure a su gusto desde la pestaña "Escala" en las propiedades del indicador.
-
-   //--- Nombramiento Camuflado
+   //--- Nombramiento
    string short_name = " ";
    if(InpMostrarNombre || InpMostrarCoordenadas)
      {
@@ -246,7 +220,7 @@ int OnInit()
    temp[0].activo=L1_Activo; temp[0].valor=L1_Valor; temp[0].cLinea=L1_ColorLinea; temp[0].eLinea=L1_EstiloLinea; temp[0].wLinea=L1_GrosorLinea; temp[0].cZona=L1_ColorZona;
    temp[1].activo=L2_Activo; temp[1].valor=L2_Valor; temp[1].cLinea=L2_ColorLinea; temp[1].eLinea=L2_EstiloLinea; temp[1].wLinea=L2_GrosorLinea; temp[1].cZona=L2_ColorZona;
    temp[2].activo=L3_Activo; temp[2].valor=L3_Valor; temp[2].cLinea=L3_ColorLinea; temp[2].eLinea=L3_EstiloLinea; temp[2].wLinea=L3_GrosorLinea; temp[2].cZona=L3_ColorZona;
-   temp[3].activo=L4_Activo; temp[3].valor=L4_Valor; temp[3].cLinea=L4_ColorLinea; temp[3].eLinea=L4_EstiloLinea; temp[3].wLinea=L4_GrosorLinea; temp[3].cZona=L4_ColorZona;
+   temp[3].activo=L4_Activo; temp[4].valor=L4_Valor; temp[3].cLinea=L4_ColorLinea; temp[3].eLinea=L4_EstiloLinea; temp[3].wLinea=L4_GrosorLinea; temp[3].cZona=L4_ColorZona;
    temp[4].activo=L5_Activo; temp[4].valor=L5_Valor; temp[4].cLinea=L5_ColorLinea; temp[4].eLinea=L5_EstiloLinea; temp[4].wLinea=L5_GrosorLinea; temp[4].cZona=L5_ColorZona;
    temp[5].activo=L6_Activo; temp[5].valor=L6_Valor; temp[5].cLinea=L6_ColorLinea; temp[5].eLinea=L6_EstiloLinea; temp[5].wLinea=L6_GrosorLinea; temp[5].cZona=L6_ColorZona;
    temp[6].activo=L7_Activo; temp[6].valor=L7_Valor; temp[6].cLinea=L7_ColorLinea; temp[6].eLinea=L7_EstiloLinea; temp[6].wLinea=L7_GrosorLinea; temp[6].cZona=L7_ColorZona;
@@ -264,7 +238,6 @@ int OnInit()
         }
      }
 
-   // Ordenar Ascendente
    for(int i = 0; i < TotalActivos - 1; i++)
      {
       for(int j = 0; j < TotalActivos - i - 1; j++)
@@ -278,38 +251,129 @@ int OnInit()
         }
      }
 
-   //--- CONFIGURACIÓN DE LÍNEAS NATIVAS Y DRAW_FILLING 
-   IndicatorSetInteger(INDICATOR_LEVELS, TotalActivos);
-   int current_plot = 3; // Empezamos en el Plot Índice 3 (Los primeros 3 son de RSIs)
+   //--- CONFIGURACIÓN DE OBJETOS GRÁFICOS Y ANCLAS
+   int subwindow = ChartWindowFind();
+   ObjPrefix = "StealthRSI_" + IntegerToString(ChartID()) + "_" + IntegerToString(subwindow) + "_";
+   
+   int current_zone_plot = 0;   // Plots 0 a 7
+   int current_anchor_plot = 8; // Plots 8 a 16
 
    for(int i = 0; i < TotalActivos; i++)
      {
-      // 1. Dibuja la Línea Nativa del Nivel
-      IndicatorSetDouble(INDICATOR_LEVELVALUE, i, Activos[i].valor / Divisor);
-      IndicatorSetInteger(INDICATOR_LEVELCOLOR, i, Activos[i].cLinea);
-      IndicatorSetInteger(INDICATOR_LEVELSTYLE, i, Activos[i].eLinea);
-      IndicatorSetInteger(INDICATOR_LEVELWIDTH, i, Activos[i].wLinea);
+      double val = Activos[i].valor / Divisor;
       
-      // 2. Si este nivel tiene zona de color hacia arriba (y no es el último), activamos DRAW_FILLING
+      // 1. ANCLA FANTASMA (Mantiene la escala derecha viva pero es 100% invisible)
+      PlotIndexSetInteger(current_anchor_plot, PLOT_DRAW_TYPE, DRAW_LINE);
+      PlotIndexSetInteger(current_anchor_plot, PLOT_LINE_COLOR, clrNONE); 
+      PlotIndexSetString(current_anchor_plot, PLOT_LABEL, "");
+      PlotIndexSetInteger(current_anchor_plot, PLOT_SHOW_DATA, false);
+      PlotIndexSetDouble(current_anchor_plot, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+      current_anchor_plot++;
+
+      // 2. VECTOR GRÁFICO (La línea visual real que va al fondo estricto)
+      string obj_name = ObjPrefix + "Level_" + IntegerToString(i);
+      ObjectDelete(0, obj_name);
+      if(ObjectCreate(0, obj_name, OBJ_HLINE, subwindow, 0, val))
+        {
+         ObjectSetInteger(0, obj_name, OBJPROP_COLOR, Activos[i].cLinea);
+         ObjectSetInteger(0, obj_name, OBJPROP_STYLE, Activos[i].eLinea);
+         ObjectSetInteger(0, obj_name, OBJPROP_WIDTH, Activos[i].wLinea);
+         ObjectSetInteger(0, obj_name, OBJPROP_BACK, true); // ESTO LO FUERZA DETRÁS DEL RSI
+         ObjectSetInteger(0, obj_name, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, obj_name, OBJPROP_HIDDEN, true);
+         ObjectSetString(0, obj_name, OBJPROP_TOOLTIP, "\n");
+        }
+
+      // 3. ZONAS DE COLOR
       if(i < TotalActivos - 1 && Activos[i].cZona != clrNONE)
         {
-         PlotIndexSetInteger(current_plot, PLOT_DRAW_TYPE, DRAW_FILLING);
-         PlotIndexSetInteger(current_plot, PLOT_LINE_COLOR, 0, Activos[i].cZona); 
-         PlotIndexSetInteger(current_plot, PLOT_LINE_COLOR, 1, Activos[i].cZona);
-         PlotIndexSetString(current_plot, PLOT_LABEL, "");
-         PlotIndexSetInteger(current_plot, PLOT_SHOW_DATA, false); // Ocultar datos de las zonas
-         current_plot++;
+         PlotIndexSetInteger(current_zone_plot, PLOT_DRAW_TYPE, DRAW_FILLING);
+         PlotIndexSetInteger(current_zone_plot, PLOT_LINE_COLOR, 0, Activos[i].cZona); 
+         PlotIndexSetInteger(current_zone_plot, PLOT_LINE_COLOR, 1, Activos[i].cZona);
+         PlotIndexSetString(current_zone_plot, PLOT_LABEL, "");
+         PlotIndexSetInteger(current_zone_plot, PLOT_SHOW_DATA, false);
+         PlotIndexSetDouble(current_zone_plot, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+         current_zone_plot++;
         }
      }
 
-   // Apagar los plots sobrantes que no se utilicen
-   while(current_plot < 11)
+   // Limpieza de Anclas inactivas
+   while(current_anchor_plot < 17)
      {
-      PlotIndexSetInteger(current_plot, PLOT_DRAW_TYPE, DRAW_NONE);
-      current_plot++;
+      PlotIndexSetInteger(current_anchor_plot, PLOT_DRAW_TYPE, DRAW_LINE);
+      PlotIndexSetInteger(current_anchor_plot, PLOT_LINE_COLOR, clrNONE);
+      PlotIndexSetString(current_anchor_plot, PLOT_LABEL, "");
+      PlotIndexSetInteger(current_anchor_plot, PLOT_SHOW_DATA, false);
+      PlotIndexSetDouble(current_anchor_plot, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+      current_anchor_plot++;
      }
 
-   //--- Inicializar Motores de RSI
+   // Limpieza de Zonas inactivas
+   while(current_zone_plot < 8)
+     {
+      PlotIndexSetInteger(current_zone_plot, PLOT_DRAW_TYPE, DRAW_FILLING);
+      PlotIndexSetInteger(current_zone_plot, PLOT_LINE_COLOR, 0, clrNONE);
+      PlotIndexSetInteger(current_zone_plot, PLOT_LINE_COLOR, 1, clrNONE);
+      PlotIndexSetString(current_zone_plot, PLOT_LABEL, "");
+      PlotIndexSetInteger(current_zone_plot, PLOT_SHOW_DATA, false);
+      PlotIndexSetDouble(current_zone_plot, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+      current_zone_plot++;
+     }
+
+   //--- GESTIÓN DE VISIBILIDAD DE RSIs (Plots 17, 18, 19)
+   // RSI 1
+   PlotIndexSetInteger(17, PLOT_DRAW_TYPE, DRAW_LINE);
+   PlotIndexSetInteger(17, PLOT_LINE_STYLE, InpRSI1_Style);
+   PlotIndexSetInteger(17, PLOT_LINE_WIDTH, InpRSI1_Width);
+   PlotIndexSetDouble(17, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   if(InpRSI1_Visible)
+     {
+      PlotIndexSetInteger(17, PLOT_LINE_COLOR, InpRSI1_Color);
+      PlotIndexSetInteger(17, PLOT_SHOW_DATA, InpMostrarCoordenadas);
+     }
+   else
+     {
+      PlotIndexSetInteger(17, PLOT_LINE_COLOR, clrNONE);
+      PlotIndexSetInteger(17, PLOT_SHOW_DATA, false);
+     }
+
+   // RSI 2
+   PlotIndexSetInteger(18, PLOT_DRAW_TYPE, DRAW_LINE);
+   PlotIndexSetInteger(18, PLOT_LINE_STYLE, InpRSI2_Style);
+   PlotIndexSetInteger(18, PLOT_LINE_WIDTH, InpRSI2_Width);
+   PlotIndexSetDouble(18, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   if(InpRSI2_Visible)
+     {
+      PlotIndexSetInteger(18, PLOT_LINE_COLOR, InpRSI2_Color);
+      PlotIndexSetInteger(18, PLOT_SHOW_DATA, InpMostrarCoordenadas);
+     }
+   else
+     {
+      PlotIndexSetInteger(18, PLOT_LINE_COLOR, clrNONE);
+      PlotIndexSetInteger(18, PLOT_SHOW_DATA, false);
+     }
+
+   // RSI 3
+   PlotIndexSetInteger(19, PLOT_DRAW_TYPE, DRAW_LINE);
+   PlotIndexSetInteger(19, PLOT_LINE_STYLE, InpRSI3_Style);
+   PlotIndexSetInteger(19, PLOT_LINE_WIDTH, InpRSI3_Width);
+   PlotIndexSetDouble(19, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   if(InpRSI3_Visible)
+     {
+      PlotIndexSetInteger(19, PLOT_LINE_COLOR, InpRSI3_Color); 
+      PlotIndexSetInteger(19, PLOT_SHOW_DATA, InpMostrarCoordenadas);
+     }
+   else
+     {
+      PlotIndexSetInteger(19, PLOT_LINE_COLOR, clrNONE);
+      PlotIndexSetInteger(19, PLOT_SHOW_DATA, false);
+     }
+
+   PlotIndexSetString(17, PLOT_LABEL, "");
+   PlotIndexSetString(18, PLOT_LABEL, "");
+   PlotIndexSetString(19, PLOT_LABEL, "");
+
+   //--- Inicializar Motores
    handleRSI1 = iRSI(_Symbol, _Period, InpRSI1_Period, InpRSI1_Price);
    handleRSI2 = iRSI(_Symbol, _Period, InpRSI2_Period, InpRSI2_Price);
    handleRSI3 = iRSI(_Symbol, _Period, InpRSI3_Period, InpRSI3_Price);
@@ -318,6 +382,19 @@ int OnInit()
       return(INIT_FAILED);
 
    return(INIT_SUCCEEDED);
+  }
+
+//+------------------------------------------------------------------+
+//| DE-INICIALIZACIÓN (Limpieza de vectores)                         |
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+  {
+   // Borrar los objetos visuales para no dejar basura en el gráfico
+   for(int i = 0; i < 9; i++)
+     {
+      string obj_name = ObjPrefix + "Level_" + IntegerToString(i);
+      ObjectDelete(0, obj_name);
+     }
   }
 
 //+------------------------------------------------------------------+
@@ -341,21 +418,29 @@ int OnCalculate(const int rates_total,
    int to_copy = (prev_calculated == 0) ? rates_total : (rates_total - prev_calculated + 1);
    int start_idx = rates_total - to_copy;
    
-   // Arreglos temporales ultra-ligeros para evitar sobreescribir el historial
    double tmp1[], tmp2[], tmp3[];
    if(CopyBuffer(handleRSI1, 0, 0, to_copy, tmp1) <= 0) return 0;
    if(CopyBuffer(handleRSI2, 0, 0, to_copy, tmp2) <= 0) return 0;
    if(CopyBuffer(handleRSI3, 0, 0, to_copy, tmp3) <= 0) return 0;
 
-   // 1. Asignar los valores del RSI y dividirlos si la Escala Camuflada está activa
-   for(int i = 0; i < to_copy; i++)
+   // 1. Rellenar las Anclas Fantasmas para mantener la escala derecha
+   int current_anchor = 0;
+   for(int i = 0; i < TotalActivos; i++)
      {
-      BufferRSI1[start_idx + i] = tmp1[i] / Divisor;
-      BufferRSI2[start_idx + i] = tmp2[i] / Divisor;
-      BufferRSI3[start_idx + i] = tmp3[i] / Divisor;
+      double val_linea = Activos[i].valor / Divisor;
+      for(int j = 0; j < to_copy; j++)
+        {
+         AnchorBuf[current_anchor].data[start_idx + j] = val_linea;
+        }
+      current_anchor++;
+     }
+     
+   for(int z = current_anchor; z < 9; z++)
+     {
+      for(int j = 0; j < to_copy; j++) AnchorBuf[z].data[start_idx + j] = EMPTY_VALUE;
      }
 
-   // 2. Rellenar Buffers Nativos de las Zonas Activas de Fondo
+   // 2. Rellenar Zonas Activas de Fondo
    int current_zone = 0;
    for(int i = 0; i < TotalActivos - 1; i++)
      {
@@ -371,6 +456,23 @@ int OnCalculate(const int rates_total,
            }
          current_zone++;
         }
+     }
+
+   for(int z = current_zone; z < 8; z++)
+     {
+      for(int j = 0; j < to_copy; j++)
+        {
+         ZoneBuf[z * 2].data[start_idx + j] = EMPTY_VALUE;
+         ZoneBuf[z * 2 + 1].data[start_idx + j] = EMPTY_VALUE;
+        }
+     }
+
+   // 3. Asignar Valores a los RSIs Frontales
+   for(int i = 0; i < to_copy; i++)
+     {
+      BufferRSI1[start_idx + i] = InpRSI1_Visible ? (tmp1[i] / Divisor) : EMPTY_VALUE;
+      BufferRSI2[start_idx + i] = InpRSI2_Visible ? (tmp2[i] / Divisor) : EMPTY_VALUE;
+      BufferRSI3[start_idx + i] = InpRSI3_Visible ? (tmp3[i] / Divisor) : EMPTY_VALUE;
      }
 
    return(rates_total);
