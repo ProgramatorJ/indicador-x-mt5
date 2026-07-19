@@ -1,0 +1,15 @@
+# Archivos compilados de MetaTrader
+*.ex4
+*.ex5
+
+# Archivos compilados de cTrader / C#
+bin/
+obj/
+*.dll
+*.pdb
+
+# IDEs
+.idea/
+.vscode/
+*.suo
+*.user
